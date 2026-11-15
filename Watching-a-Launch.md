@@ -1,4 +1,4 @@
-While a launch runs, and after it ends, three commands show it: `watch` for the live view, `status` for its summary, and `logs` for a rule's output. They read the records in `.workz/` from a separate process. Reading and drawing still use CPU, memory and I/O shared with the launch.
+While a launch runs, and after it ends, three commands show it: `watch` for the live view, `status` for its summary, and `logs` for a rule's output. They read the records in `.kanit/` from a separate process. Reading and drawing still use CPU, memory and I/O shared with the launch.
 
 ## The live view
 
@@ -56,7 +56,7 @@ Here the qc and trim rules, which need one or two threads, run first. Each align
 When its output is not a terminal, `watch` prints the same view as text, without the keys, at every refresh until the launch ends; `--once` prints it once:
 
 ```text
- kanit 0.9.0   rnaseq-demo   launch 20261109T041754.108-aaf9b485                                       running  18.0 s
+ kanit 0.11.0   rnaseq-demo   launch 20261109T041754.108-aaf9b485                                       running  18.0 s
  rules    ━━━━━━━━━━━━────────────────────────────  8 of 25 done   3 running   14 waiting
  threads  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────  6 of 6 reserved   5.0 cores busy
  memory   ━━━━━───────────────────────────────────  2.2 GiB of 6.0 GiB reserved   812 MiB in use
@@ -116,7 +116,7 @@ When its output is not a terminal, `watch` prints the same view as text, without
           blocked      count   S2  after align/S2 failed
                        matrix      after align/S2 failed
           slowest      align/S1 2.0 s   trim/S2 1.5 s   trim/S1 1.0 s
-          records      .workz/latest/   log launch.log   page report.html
+          records      .kanit/latest/   log launch.log   page report.html
           next         kanit logs align/S2   the output of the failed attempt
                        kanit run             run again; 7 rules are reused
 ```
@@ -129,7 +129,7 @@ When its output is not a terminal, `watch` prints the same view as text, without
 The summary is the same text off a terminal, without colors. With `--json`, `status` prints the launch's [summary.json](Records#summaryjson) as written instead; while the launch runs, it prints the summary's fields so far, with `"status": "running"`, so a script can poll one command whatever the launch's state (shortened here):
 
 ```json
-{"engine":"kanit 0.9.0 sha256:...",...,"status":"running","counts":{"completed":10,...},...}
+{"engine":"kanit 0.11.0 sha256:...",...,"status":"running","counts":{"completed":10,...},...}
 ```
 
 `kanit status --history [N]` prints one line for each of the last N launches (default 10), newest first:
@@ -164,4 +164,4 @@ STAR: genome index is incomplete: missing SA file
 - `--attempt N` picks attempt N in the newest launch that ran the rule, and `--launch ID` looks in that launch instead.
 - `--follow` (`-f`) prints the output as it grows until the attempt ends, or its launch stops running.
 
-Every attempt's files stay in its attempt directory, `.workz/launches/<ID>/attempts/<rule>/<NNN>/`, until you remove the launch ([Records](Records)).
+Every attempt's files stay in its attempt directory, `.kanit/launches/<ID>/attempts/<rule>/<NNN>/`, until you remove the launch ([Records](Records)).
