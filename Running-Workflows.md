@@ -18,7 +18,7 @@ Before a long launch, `kanit plan --budget` checks that every rule fits the budg
 `run` writes a row for every event of the launch, on standard error and in the launch's `launch.log`; a terminal leaves out the `START` rows and keeps a footer of the steps below the rows. Off a terminal:
 
 ```text
-kanit 0.11.0   rnaseq-mini   launch 20261108T121740.229-ab51811a
+kanit 0.8.0   rnaseq-mini   launch 20261108T121740.229-ab51811a
           plan         7 rules: 4 steps for 2 samples
           budget       4 threads, 4.0 GiB, 4 jobs, isolated
           records      .kanit/latest/   log launch.log   page report.html
@@ -105,7 +105,7 @@ A host rule's command is written to `command.sh` in its attempt directory and ru
 
 - **Directory.** It starts in the rule's `workdir`, or in the working directory.
 - **Streams.** Standard input is `/dev/null`. Standard output and error go to `stdout.log` and `stderr.log` in the attempt directory.
-- **Environment.** Only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TZ`, `TMPDIR`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS` and `TERM` pass from your shell, with the names given with `--pass-env NAME`. Everything else, credentials included, stays out. kanit adds `KANIT_RULE` (the rule name), `KANIT_ATTEMPT_DIR` (the attempt directory), `KANIT_SCRATCH` (an empty directory in it for the command's working files), `KANIT_THREADS` and `KANIT_MEMORY_MIB` (the request). The same values also come under their earlier names, `WORKZ_RULE`, `WORKZ_ATTEMPT_DIR`, `WORKZ_THREADS` and `WORKZ_MEMORY_MIB`, until a later version, which the changelog names a version ahead, removes them. `kanit clean --intermediates` removes the scratch directory of a completed attempt; a failed attempt keeps it.
+- **Environment.** Only `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TZ`, `TMPDIR`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS` and `TERM` pass from your shell, with the names given with `--pass-env NAME`. Everything else, credentials included, stays out. kanit adds `KANIT_RULE` (the rule name), `KANIT_ATTEMPT_DIR` (the attempt directory), `KANIT_SCRATCH` (an empty directory in it for the command's working files), `KANIT_THREADS` and `KANIT_MEMORY_MIB` (the request). The same values also come under their earlier names, `WORKZ_RULE`, `WORKZ_ATTEMPT_DIR`, `WORKZ_THREADS` and `WORKZ_MEMORY_MIB`, until the release after 0.9.0 removes them. `kanit clean --intermediates` removes the scratch directory of a completed attempt; a failed attempt keeps it.
 - **Network.** Only loopback. Rules of one launch share a network namespace, so they can reach each other on `127.0.0.1`, but nothing outside the machine.
 
 `PATH`, `LANG`, `LC_ALL`, `TZ` and the `--pass-env` names are part of every rule key, so changing them reruns rules ([Reuse and resume](Reuse-and-Resume#the-rule-key)). Their values are recorded in `.kanit/state.json`, and `kanit explain` shows how they changed, so pass variables that change a result, not secrets such as tokens. Container rules see a different set ([Containers and services](Containers-and-Services#what-the-container-sees)).
@@ -143,7 +143,7 @@ If the engine itself is killed, the process holding its network namespace detect
 An attempt fails when its command exits with a non-zero status, is killed, runs out of memory, runs past its timeout, or exits 0 without writing a declared output. With `--keep-going`, four such failures look like this on a terminal:
 
 ```text
-kanit 0.11.0   failures   launch 20261108T121728.669-4d10cd11
+kanit 0.8.0   failures   launch 20261108T121728.669-4d10cd11
           plan         5 rules
           budget       4 threads, 1.0 GiB, 4 jobs, isolated
           records      .kanit/latest/   log launch.log   page report.html
@@ -171,7 +171,7 @@ TIME      RULES  STATUS  STEP          TOOK             MEMORY      CPU  NOTE
 
 The rule `after` depends on `exits`, so it is blocked: it never starts, and the launch ends as `failed` with exit status 1. A failure whose standard error or kept [diagnostics](Writing-Workflows#diagnostics) has lines quotes the last three and names the `kanit logs` command that shows them whole, with the attempt's directory: under `.kanit/latest/` on a terminal, and under the launch's own directory off a terminal and in `launch.log`, where the path must stay true after later launches.
 
-- **Retries.** A failed attempt runs again while the rule has retries left (`retries` on the rule, or `--retry`), as a new attempt with its own directory. A rule that fails its last attempt has failed.
+- **Retries.** A failed attempt runs again while the rule has retries left (`retries` on the rule, or `--retry`), as a new attempt with its own directory. A rule that fails its last attempt has failed. `retry_on` on the rule, or `--retry-on`, limits the retries to the failures it names: `memory` (killed for memory), `timeout`, `signal` (killed by a signal kanit did not send), `exit` (a non-zero exit status) and `output` (exit 0 without a declared output, or a log or benchmark file that cannot be written). Without either, every failure is retried. An attempt killed for memory runs again with twice its memory, up to the smaller of the rule's `memory_max` and the run's memory budget (less 32 MiB for the Podman client of a container rule); one already at that limit is not retried for memory. The rule key keeps the declared memory, and the attempt's `request.json` records the memory it ran with.
 - **Without `--keep-going`**, the first failed rule stops the launch: running attempts are stopped, and rules that had not started are left `not_started`.
 - **With `--keep-going`**, independent rules go on; only the rules that depend on a failed one are blocked.
 - **Stopping an attempt** sends its process group `SIGTERM`, waits the grace period (`--grace`, default 10 s), then kills everything left in its cgroup. The attempt ends when every process it started has ended, so a tool that tidies up after `SIGTERM` keeps the grace period when the rule's shell exits first. Container rules get 10 s more for Podman.
@@ -179,6 +179,10 @@ The rule `after` depends on `exits`, so it is blocked: it never starts, and the 
 A failed attempt never becomes a completed record. If the rule had an earlier successful result, kanit restores its outputs and retains that record. The next launch checks the restored result against the current key and outputs: it can reuse a matching result, while a rule without a matching completed result runs again.
 
 [Troubleshooting](Troubleshooting#rules-that-fail) lists every failure reason and what to do about it.
+
+## Checking declared inputs
+
+`kanit run --check-reads` reruns the selected rules one at a time and watches the working directory with inotify, outside the records. Each file a rule reads there without declaring it, as an input, output, log, benchmark, diagnostics, its workdir or its attempt directory, becomes a `WARN` row of the run log and an `undeclared_read` event, and the run exits 1. Reads a container rule makes through its mounts are seen too. A rule that reads a file without declaring it can start before the rule that writes the file has ended, and its key misses the file; run a check on a small sample when you change a pipeline's wiring. Reads outside the working directory are not checked. A directory kanit cannot watch, for want of permission or of inotify watches (`fs.inotify.max_user_watches`), is counted in a `WARN` row at the end, since reads there go unseen; so is an overflow of the kernel's event queue.
 
 ## Interrupts
 

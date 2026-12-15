@@ -1,4 +1,4 @@
-Everything kanit writes for itself lives in `.kanit/` in the working directory, which only its owner can read: it holds every attempt's output and the values of the variables passed with `--pass-env`. This page describes every file there, for scripts that read the records and for anyone who wants to know where an answer comes from. The JSON files carry a format version, `v`: `state.json` its `format_version`, the others `v`, 1 in this version. kanit refuses a state of a newer format, and leaves out, naming it, a record or an event of a newer `v`; a record without `v` comes from before the field and reads as 1.
+Everything kanit writes for itself lives in `.kanit/` in the working directory, which only its owner can read: it holds every attempt's output and the values of the variables passed with `--pass-env`. This page describes every file there, for scripts that read the records and for anyone who wants to know where an answer comes from. The JSON files carry a format version, `v`: `state.json` its `format_version`, the others `v`, 1 in this version. kanit refuses a state of a newer format, and leaves out a record of a newer `v`, naming it, and an event of a newer `v`, counting it; a record without `v` comes from before the field and reads as 1.
 
 ## Layout
 
@@ -34,7 +34,7 @@ Everything kanit writes for itself lives in `.kanit/` in the working directory, 
             diagnostics/            tails of the rule's diagnostics files, kept when it failed
 ```
 
-Versions before 0.11.0 kept these records in `.workz/`. The first `run` or `clean` of a working directory that has them takes their lock, renames `.workz` to `.kanit` and leaves `.workz` as a link to it, so earlier versions and the paths recorded in launches still find the records; other commands read `.workz/` where it is still a directory. A working directory with both as directories is refused: keep the one with the launches you want, and move the other away. A `.gitignore` entry `.workz/` does not match the link; ignore `.kanit/` and `.workz`.
+Versions before 0.8.0 kept these records in `.workz/`. The first `run` or `clean` of a working directory that has them takes their lock, renames `.workz` to `.kanit` and leaves `.workz` as a link to it, so earlier versions and the paths recorded in launches still find the records; other commands read `.workz/` where it is still a directory. A working directory with both as directories is refused: keep the one with the launches you want, and move the other away. A `.gitignore` entry `.workz/` does not match the link; ignore `.kanit/` and `.workz`.
 
 A launch directory is named by its UTC start time to the millisecond and four random bytes in hex, so sorting the names sorts the launches by time. Every launch that takes the lock gets one, including launches refused before any rule runs, and `latest` is replaced to point at it when it is made.
 
@@ -52,7 +52,7 @@ A launch directory is named by its UTC start time to the millisecond and four ra
 
 Paths inside the working directory are written relative to it, such as `"out/a.txt"` and `".kanit/launches/..."`, so the records stay valid when the project moves ([Moving a project](Reuse-and-Resume#moving-a-project)); paths outside it stay absolute.
 
-kanit reads the state files of earlier versions, formats 1 to 5, and saves them as format 5, which kanit 0.9.0 and earlier refuse. Deleting `state.json` makes the next launch run every rule; nothing else depends on it.
+kanit reads the state files of earlier versions, formats 1 to 5, and saves them as format 5, which kanit 0.7.0 and earlier refuse. Deleting `state.json` makes the next launch run every rule; nothing else depends on it.
 
 ## state.log
 
@@ -86,7 +86,7 @@ Written when the launch ends, and printed by `kanit run` as one line. From the d
 ```json
 {
   "v": 1,
-  "engine": "kanit 0.11.0 sha256:...",
+  "engine": "kanit 0.8.0 sha256:...",
   "engine_key": 4,
   "launch": "20261107T060905.136-0b96682a",
   "status": "completed",
@@ -175,12 +175,12 @@ The `cgroup` object holds:
 
 ```json
 {"v":1,"time":"2026-11-07T06:09:05.146Z","event":"memory_protected","memory_low_mib":600,"ok":true}
-{"v":1,"time":"2026-11-07T06:09:15.196Z","event":"task_retry","rule":"trim_S4","next_attempt":2}
+{"v":1,"time":"2026-11-07T06:09:15.196Z","event":"task_retry","rule":"trim_S4","next_attempt":2,"memory_mib":512}
 ```
 
 Launch events:
 
-- `launch_started`: `launch`, `selected`, `rules`, `max_threads`, `max_memory_mib`, `jobs`, `isolation`, `cgroup`, `shared`, `checks_s`.
+- `launch_started`: `launch`, `selected`, `rules`, `max_threads`, `max_memory_mib`, `min_free_disk_mib`, `jobs`, `isolation`, `cgroup`, `shared`, `checks_s`.
 - `launch_refused`: `reason`.
 - `launch_ending`: no fields. Every rule has ended, and the launch writes its records; `control` commands sent from here on are answered with `the launch is ending` and not applied.
 - `launch_finished`: `status`, `counts`, `elapsed_s`, `error`; a refused launch counts every selected rule as `not_started`.
@@ -196,13 +196,14 @@ Rule events:
 
 - `task_waiting`: `rule`, `reason`, `threads`, `memory_mib`.
 - `task_started`: `rule`, `attempt`, `pid`, `cgroup`, `directory`, `threads`, `memory_mib`, `waited_s`, `shared` (the shared inputs it holds).
-- `task_finished`: `rule`, `attempt`, `status`, `wall_s`; then `cpu_s`, `maxrss_kib` and `memory_peak` for a completed attempt, or `reason`, `exit_code` and `signal` for a failed or cancelled one. A rule cancelled before its attempt started has only `rule`, a null `attempt`, `status` `cancelled` and `reason`.
-- `task_retry`: `rule`, `next_attempt`.
+- `task_finished`: `rule`, `attempt`, `status`, `wall_s`; then `cpu_s`, `maxrss_kib` and `memory_peak` for a completed attempt, or `reason`, `exit_code` and `signal` for a failed or cancelled one. A rule cancelled before its attempt started has only `rule`, a null `attempt`, `status` `cancelled` and `reason`, and an attempt that could not start has `rule`, `attempt`, `status` `failed` and `reason`.
+- `task_retry`: `rule`, `next_attempt`, `memory_mib` (the next attempt's memory, doubled after an out-of-memory kill).
 - `task_failed`: `rule`, `attempt` and `reason`, for a rule that failed outside a `task_finished`: before an attempt started (`attempt` null, such as a missing input), while its attempt was set up, or after its attempt completed when its inputs changed during the run. A command that fails is reported by `task_finished` alone.
 - `task_blocked`, `task_reused`, `task_cancelling`: `rule`.
 - `task_timeout`: `rule`, `attempt`.
 - `output_preserved`: `rule`, `path`, `moved_to`, `bytes`.
 - `output_restored`: `rule`, `path`, `moved_from`, `bytes`, for an earlier output put back after an attempt that did not complete.
+- `undeclared_read`: `rule`, `path`, in a run with `--check-reads`: a file under the working directory the rule read without declaring it.
 - `output_failed`: `rule`, `path`, `moved_to`, `bytes`, for what an attempt that did not complete left at an output path, moved into its `failed/`.
 - `output_changed`, `output_identity_refreshed`: `rule`, `path`.
 

@@ -148,8 +148,11 @@ An entry with `container` is a service:
 | `shell`        | string      | required               | the command line                     |
 | `threads`      | integer     | `[defaults]`, else 1   | 1 to 4096                            |
 | `memory`       | size        | `[defaults]`           | the memory request                   |
+| `memory_max`   | size        | the budget             | most memory a retry for memory gets  |
+| `disk`         | size        | none                   | space it expects to write            |
 | `priority`     | integer     | 0                      | higher starts first                  |
 | `retries`      | integer     | `--retry`, else 0      | extra attempts, 0 to 3               |
+| `retry_on`     | strings     | `--retry-on`, else all | failures its retries cover           |
 | `timeout`      | duration    | `--timeout`, else none | limit per attempt                    |
 | `log`          | path        | none                   | copy of stdout and stderr            |
 | `benchmark`    | path        | none                   | JSON summary of a completed attempt  |
@@ -169,6 +172,7 @@ An entry with `container` is a service:
 
 - Every rule needs a memory request: `memory`, in `resources`, or in `[defaults]`.
 - `priority` is between -1,000,000 and 1,000,000.
+- `memory_max` cannot be below `memory`.
 - `output`, `log` and `benchmark` are relative paths inside the working directory, without `..` and outside `.kanit/`. If an output already exists, it must be a regular file. `input` paths may lie anywhere.
 - A path one rule writes as a file cannot be a directory that another output, log, benchmark or workdir lies in, and two logs or benchmarks cannot be hard links to one file.
 - A workflow declares at least one rule. `workflow.name` and each rule's `shell` must not be empty, and a `shell` cannot hold a NUL byte, which Bash would drop.
@@ -178,7 +182,7 @@ An entry with `container` is a service:
 - `version` is a command run once per launch, in the rule's image or on the host, whose output is recorded as the tool's version; it is not part of the rule key ([Writing workflows](Writing-Workflows#tool-versions)).
 - An input that reaches another rule's output, or a directory it writes into, through a symlink is an error: declare the output's own path, so the dependency is visible.
 - An input whose `..` follows a symlink, such as `link/../file` where `link` points into another directory, is an error: the program would read another file than the path spells. Write the path without `..`.
-- `workdir` is a directory below the working directory, made before each attempt. `links` needs a `workdir`, and each link points at one of the rule's inputs; link names are plain file names.
+- `workdir` is a directory below the working directory, made before each attempt. `links` needs a `workdir`, and each link points at one of the rule's inputs; link names are plain file names, and a link cannot stand where a rule writes its output, log or benchmark, since writing there would change the input.
 - `mounts` needs a `container`. Each source is also an input of the rule, a local path without `:` or `,`. Targets are absolute paths in the image other than `/`, without `..`, `:` or `,`.
 - `step`, `sample`, `category` and `tool` are UTF-8 labels of 1 to 200 characters without control characters. They are not part of the rule key, so changing one reruns nothing. [Concepts](Concepts#steps-samples-categories-and-tools) defines them and says how undeclared ones are derived.
 
@@ -190,6 +194,8 @@ Written as a table after the rule, or inline as `resources = { ... }`:
 | --------- | ------- | -------------- | ------------------------------ |
 | `threads` | integer | rule, defaults | overrides the rule's `threads` |
 | `memory`  | size    | rule, defaults | overrides the rule's `memory`  |
+| `memory_max` | size  | rule           | overrides the rule's `memory_max` |
+| `disk`    | size    | rule           | overrides the rule's `disk`    |
 | `groups`  | table   | none           | group name = units             |
 | `shared`  | names   | `[]`           | shared inputs it uses          |
 
@@ -213,10 +219,10 @@ The file `kanit prepare` reads ([Writing workflows](Writing-Workflows#prepare-fr
 
 - `[samples]` takes `sheet` or `names`, not both. Either lists at least one sample. The sheet has a header line with a `sample` column; each row has every column filled, except a column `defaults` names (`defaults = { adapter = "CTGTC", umi = "" }`): its empty cells take the default, and a column the sheet lacks takes it on every row. A default is a string, may be empty, and cannot name `sample` or a placeholder. Empty lines and lines starting with `#` are skipped, and a UTF-8 byte order mark at the start is ignored. In a CSV sheet, a field in double quotes may hold commas, and `""` in it is one quote; a quoted field ends on its line. Sample names follow the [rules for names](#conventions).
 - A step takes every `[[rules]]` key except `step` and `sample`, which `prepare` sets, and `name`, which names the step. A template has no `[[rules]]`: a step without `for_each` is one rule.
-- `{name}` takes, in order: the row's column (in a `for_each` step), a param, `{step}`, and in `shell` `{input}`, `{output}` and `{threads}`. `{threads}` becomes `${WORKZ_THREADS}`, which expands when the rule runs to the threads it gets, a `--threads` override included. In `shell` and a service's `command`, `{name:q}` is the value quoted as one shell word (in single quotes unless every character is a letter, digit or one of `_-./:=@%+,`), `{input:q}` and `{output:q}` quote each path, and `{threads:q}` is `${WORKZ_THREADS}`; `:q` anywhere else is an error. A param may not share a column's name, and neither may be named `step`, `input`, `output` or `threads`, which `prepare` fills itself.
+- `{name}` takes, in order: the row's column (in a `for_each` step), a param, `{step}`, and in `shell` `{input}`, `{output}` and `{threads}`. The keys of a table, such as the names in `links`, are filled the same way. `{threads}` becomes `${KANIT_THREADS}`, which expands when the rule runs to the threads it gets, a `--threads` override included. In `shell`, `version` and a service's `command`, `{name:q}` is the value quoted as one shell word (in single quotes unless every character is a letter, digit or one of `_-./:=@%+,`), `{input:q}` and `{output:q}` quote each path, and `{threads:q}` is `${KANIT_THREADS}`; `:q` anywhere else is an error. A param may not share a column's name, and neither may be named `step`, `input`, `output` or `threads`, which `prepare` fills itself.
 - `enabled` is `true`, `false`, or a string that is one of them once its params are filled, such as `enabled = "{use_starz}"`; anything else is an error, and so is a sample-sheet column, since a step writes rules for every sample or none. A step without it is enabled. A step whose `enabled` is false writes no rules and its params need no values, so two steps, the routes of one step, may share a name and outputs while one of them is enabled. A `[shared.NAME]` that only such steps name is left out, and is not filled from params. The workflow's opening comment and `prepare`'s output name the steps left out.
 - In a step without `for_each`, a list element naming a column becomes one element per sample; a column anywhere else in such a step is an error.
-- An unknown `{name}` is an error except in `shell` and a service's `command`, where it stays as written; when it is a typo away from a column, param or placeholder, `prepare` prints a note naming that one. `${name}` is the shell's variable and always stays as written, also for a name `prepare` knows.
+- An unknown `{name}` is an error except in `shell`, `version` and a service's `command`, where it stays as written; when it is a typo away from a column, param or placeholder, `prepare` prints a note naming that one. `${name}` is the shell's variable and always stays as written, also for a name `prepare` knows.
 
 ### Run files
 
